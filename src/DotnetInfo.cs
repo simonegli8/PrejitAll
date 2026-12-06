@@ -170,14 +170,29 @@ public static class DotnetInfo
         var rid = RuntimeID;
         var url = $"https://www.nuget.org/api/v2/package/Microsoft.NETCore.App.Crossgen2.{rid.RuntimeID}/{versionid}";
         string? tempfile = null;
-        var tempdir = Path.Combine(Path.GetTempPath(), "PrejitAll");
+        // Cache per runtime id and version, so a crossgen2 that was already downloaded is reused on later runs
+        // (note: don't Dispose the returned TempCrossgen, that would delete this cache).
+        var tempdir = Path.Combine(Path.GetTempPath(), "PrejitAll", rid.RuntimeID, versionid);
+        var crossgenExe = Path.Combine(tempdir, "tools", Crossgen2.Crossgen2Exe);
+        // The marker file is written last, so an interrupted download/unzip is not mistaken for a complete one
+        var completeMarker = Path.Combine(tempdir, ".complete");
+        if (File.Exists(completeMarker) && File.Exists(crossgenExe))
+        {
+            Logger.LogMessage($"Using cached crossgen2 {versionid} from {tempdir}");
+            return new TempCrossgen() { Filename = crossgenExe };
+        }
         try
         {
+            if (Directory.Exists(tempdir)) Directory.Delete(tempdir, true); // remove an incomplete earlier attempt
             Logger.LogMessage($"Downloading crossgen2 {versionid}...");
+            var downloadTime = System.Diagnostics.Stopwatch.StartNew();
             tempfile = await DownloadFileAsync(url, "zip");
+            Logger.LogMessage($"Downloaded crossgen2 in {downloadTime.Elapsed.TotalSeconds:F1}s");
             await UnzipZipFile(tempfile, tempdir, file => file.StartsWith("tools/"));
+            Logger.LogMessage($"Downloaded and unzipped crossgen2 in {downloadTime.Elapsed.TotalSeconds:F1}s");
             if (!IsWindows) await ProcessUtils.RunProcessAsync("chmod", $"+x \"{Path.Combine(tempdir, "tools", "crossgen2")}\"");
-            return new TempCrossgen() { Filename = Path.Combine(tempdir, "tools", Crossgen2.Crossgen2Exe) };
+            File.WriteAllText(completeMarker, DateTime.UtcNow.ToString("O"));
+            return new TempCrossgen() { Filename = crossgenExe };
         } catch (Exception ex)
         {
             Logger.LogError($"Error downloading crossget2: {ex.Message}");

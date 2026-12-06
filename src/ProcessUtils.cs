@@ -76,6 +76,7 @@ public static class ProcessUtils
             Logger.LogDebug($"{path} {args}");
 
         Process? process = null;
+        var stopwatch = Stopwatch.StartNew();
         try
         {
             var processStartInfo = new ProcessStartInfo
@@ -99,17 +100,40 @@ public static class ProcessUtils
             }
 
             process = Process.Start(processStartInfo)!;
+            int killScheduled = 0;
             process.ErrorDataReceived += (_, e) =>
             {
                 if (e.Data == null) return;
+                // Every stderr line is logged, and a newline is sent to stdin.
+                Logger.LogWarning($"{Path.GetFileName(path)} wrote to stderr after {stopwatch.Elapsed.TotalSeconds:F1}s: {e.Data}");
                 Task.Run(async () =>
                 {
                     await Task.Delay(300);
-                    process.StandardInput.WriteLine();
-                    process.Kill();
+                    try { process.StandardInput.WriteLine(); }
+                    catch { } // the process may have already exited or closed stdin
                 });
-                if (verbose)
-                    Logger.LogError(e.Data);
+
+                // crossgen2 does not exit after a fatal error (e.g. "Error: Read out of bounds." with a BadImageFormatException stack trace,
+                // reproduced with CoreWCF.NetTcp.dll, even if stdin is closed or gets a newline), it would hang until the timeout.
+                // So kill it on a fatal error, but not on other stderr output such as warnings.
+                bool fatal = e.Data.StartsWith("Error:", StringComparison.OrdinalIgnoreCase) ||
+                    e.Data.Contains("Unhandled exception", StringComparison.OrdinalIgnoreCase);
+                if (fatal && Interlocked.Exchange(ref killScheduled, 1) == 0)
+                {
+                    Task.Run(async () =>
+                    {
+                        await Task.Delay(1000); // let the rest of the error message and stack trace come through
+                        try
+                        {
+                            if (!process.HasExited)
+                            {
+                                Logger.LogWarning($"Killing {Path.GetFileName(path)} after a fatal error, as it does not exit by itself.");
+                                process.Kill();
+                            }
+                        }
+                        catch { } // already exited
+                    });
+                }
             };
             process.OutputDataReceived += (_, e) =>
             {
@@ -161,15 +185,22 @@ public static class ProcessUtils
             }
 #endif
         }
+        catch (OperationCanceledException)
+        {
+            // The timeout elapsed: the process is killed below. Always log this, a hanging process is otherwise invisible.
+            Logger.LogWarning($"Timed out after {stopwatch.Elapsed.TotalSeconds:F1}s (limit {timeout?.TotalSeconds:F0}s), killing: {Path.GetFileName(path)} {args}");
+        }
         catch (Exception e)
         {
-            if (verbose)
-                Logger.LogError(e.Message);
-}
+            Logger.LogError($"Error running {Path.GetFileName(path)} after {stopwatch.Elapsed.TotalSeconds:F1}s: {e.GetType().Name}: {e.Message}");
+        }
         finally
         {
             if (process is { HasExited: false })
+            {
+                Logger.LogWarning($"Killing still running process {Path.GetFileName(path)} after {stopwatch.Elapsed.TotalSeconds:F1}s");
                 process.Kill();
+            }
         }
         return sb.ToString();
     }

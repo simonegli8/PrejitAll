@@ -121,6 +121,7 @@ public static class Crossgen2
         var rid = DotnetInfo.RuntimeID;
 
         bool error = false;
+        var totalTime = System.Diagnostics.Stopwatch.StartNew();
         for (var index = 0; index < allFiles.Length; index++)
         {
             if (cancel?.IsCancellationRequested == true) break;
@@ -128,23 +129,24 @@ public static class Crossgen2
             string file = allFiles[index];
             string managedLibName = Path.GetFileName(file);
 
-            if (verbose)
-            {
-                Logger.LogDebug("==========================================================");
-                Logger.LogDebug($"= [{index + 1}/{allFiles.Length}] Prejitting \"{managedLibName}\"");
-                Logger.LogDebug("==========================================================");
-            }
+            Logger.LogDebug("==========================================================");
+            Logger.LogDebug($"= [{index + 1}/{allFiles.Length}] Prejitting \"{managedLibName}\"");
+            Logger.LogDebug("==========================================================");
 
             string tempR2Rname = managedLibName + ".ni";
             var tempR2Rfile = Path.Combine(path, tempR2Rname);
             var args = $"{managedLibName} {referenceArguments} -r *.dll --resilient -O -o {tempR2Rname} --targetos {rid.OS} --targetarch {rid.Arch}{(native ? " --instruction-set native" : "")} {customArg}";
+            var fileTime = System.Diagnostics.Stopwatch.StartNew();
             await ProcessUtils.RunProcessAsync(crossgenpath, args, null, path, verbose, Timeout);
+            fileTime.Stop();
+            if (fileTime.Elapsed > TimeSpan.FromSeconds(30))
+                Logger.LogWarning($"Slow: prejitting {managedLibName} took {fileTime.Elapsed.TotalSeconds:F1}s");
             if (File.Exists(tempR2Rfile))
             {
                 long beforeSize = new FileInfo(file).Length;
                 long afterSize = new FileInfo(tempR2Rfile).Length;
 
-                Logger.LogSuccess($"Compiled {managedLibName}, size delta: {((afterSize - beforeSize) / 1024.0f):F0}Kb, {((index+1)*100)/allFiles.Length}%");
+                Logger.LogSuccess($"Compiled {managedLibName} in {fileTime.Elapsed.TotalSeconds:F1}s, size delta: {((afterSize - beforeSize) / 1024.0f):F0}Kb, {((index+1)*100)/allFiles.Length}%");
 
                 totalAdditionalSize += afterSize - beforeSize;
 
@@ -154,9 +156,11 @@ public static class Crossgen2
             else
             {
                 error = true;
+                Logger.LogWarning($"No output for {managedLibName} after {fileTime.Elapsed.TotalSeconds:F1}s (not a managed library, failed, timed out or killed)");
             }
         }
 
+        Logger.LogSuccess($"Prejitted {allFiles.Length} files in {totalTime.Elapsed.TotalSeconds:F1}s");
         Logger.LogSuccess(" ");
         Logger.LogSuccess("==========================================================");
         Logger.LogSuccess($"= Done! Total size added: {(totalAdditionalSize / 1024 / 1024):F2}Mb");

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-PackageVersion="2.1.3"
+PackageVersion="2.1.4"
 Configuration="Release"
 
 rm -f nupkg/*.nupkg

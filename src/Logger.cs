@@ -1,4 +1,6 @@
-﻿namespace EstrellasDeEsperanza.PrejitAll;
+﻿using System.Diagnostics;
+
+namespace EstrellasDeEsperanza.PrejitAll;
 
 public static class Logger
 {
@@ -13,7 +15,7 @@ public static class Logger
 
     public static void LogError(string? msg) => LogMessage(msg, ConsoleColor.Red, true);
 
-    public static void LogMessage(string? msg) => Console.WriteLine(msg);
+    public static void LogMessage(string? msg) => Log?.WriteLine(msg);
 
     private static readonly object SyncObj = new();
 
