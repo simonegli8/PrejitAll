@@ -29,7 +29,7 @@ public static class Crossgen2
             PrintHelp();
             return;
         }
-        bool native = true, verbose = false;
+        bool native = true;
         if (args.Contains("--nonative"))
         {
             native = false;
@@ -120,7 +120,6 @@ public static class Crossgen2
 
         var rid = DotnetInfo.RuntimeID;
 
-        bool error = false;
         var totalTime = System.Diagnostics.Stopwatch.StartNew();
         for (var index = 0; index < allFiles.Length; index++)
         {
@@ -155,7 +154,6 @@ public static class Crossgen2
             }
             else
             {
-                error = true;
                 Logger.LogWarning($"No output for {managedLibName} after {fileTime.Elapsed.TotalSeconds:F1}s (not a managed library, failed, timed out or killed)");
             }
         }

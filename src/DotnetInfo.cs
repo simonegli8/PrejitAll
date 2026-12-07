@@ -71,8 +71,8 @@ public static class DotnetInfo
                 Logger.LogError($"runtimeconfig.json {filename} framework has no name or no version.");
                 return new List<Runtime>();
             } else return new List<Runtime> { new Runtime {
-                Name = name,
-                VersionId = versionid
+                Name = name!,
+                VersionId = versionid!
             } };
         }
 
@@ -88,7 +88,7 @@ public static class DotnetInfo
                         Logger.LogError($"runtimeconfig.json {filename} framework '{name ?? ""}' has no name or no version.");
                         return null;
                     }
-                    else return new Runtime { Name = name, VersionId = versionid };
+                    else return new Runtime { Name = name!, VersionId = versionid! };
                 })
                 .Where(r => r != null)
                 .OfType<Runtime>()
@@ -112,7 +112,7 @@ public static class DotnetInfo
             .Join(runtimes,
                 config => config.Name,
                 r => r.Key,
-                (config, rs) => rs.FirstOrDefault(r => r.CompareTo(config) >= 0))
+                (config, rs) => rs.FirstOrDefault(r => r.CompareTo(config) >= 0)!)
             .ToList();
     }
 

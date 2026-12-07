@@ -23,10 +23,11 @@ public static class ProcessUtils
                     System.Environment.GetFolderPath(System.Environment.SpecialFolder.SystemX86),
                     process, machine, user };
             }
-            else sources = new string[] { proc };
+            else sources = new string?[] { proc };
 
             return sources
-                .SelectMany(paths => paths.Split(new char[] { Path.PathSeparator }, StringSplitOptions.RemoveEmptyEntries))
+                .Where(path => path != null)
+                .SelectMany(paths => paths!.Split(new char[] { Path.PathSeparator }, StringSplitOptions.RemoveEmptyEntries))
                 .Where(path => path != null)
                 .Select(path => path.Trim())
                 .Distinct();

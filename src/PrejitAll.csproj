@@ -1,8 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
     <PropertyGroup>
         <PackAsTool Condition="$(PackAsTool) == ''">false</PackAsTool>
-        <TargetFrameworks Condition="$(PackAsTool) == 'true'">net10.0</TargetFrameworks>
-        <TargetFrameworks Condition="$(PackAsTool) != 'true'">netstandard2.0;net10.0</TargetFrameworks>
+        <TargetFrameworks Condition="$(PackAsTool) == 'true'">net11.0</TargetFrameworks>
+        <TargetFrameworks Condition="$(PackAsTool) != 'true'">netstandard2.0;net10.0;net11.0</TargetFrameworks>
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>
         <LangVersion>14</LangVersion>
@@ -31,8 +31,12 @@
         <DefineConstants Condition="$(PackAsTool) == 'true'">$(DefineConstants);Tool</DefineConstants>
     </PropertyGroup>
 
+    <PropertyGroup Condition="$([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net11.0'))">
+        <Features>$(Features);runtime-async=on</Features>
+    </PropertyGroup>
+    
     <ItemGroup Condition="$(TargetFramework) == 'netstandard2.0'">
-        <PackageReference Include="System.Text.Json" Version="10.0.0" />
+        <PackageReference Include="System.Text.Json" Version="11.0.0" />
     </ItemGroup>
     
     <ItemGroup>
