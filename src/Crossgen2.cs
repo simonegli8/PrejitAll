@@ -57,6 +57,10 @@ public static class Crossgen2
         }
 
         string customArg = string.Join(" ", customArgs.Select(a => $"\"{a}\""));
+        // crossgen2 uses one worker thread per core by default, each with its own stack and working set. Cap it, so a big machine
+        // (or a small WSL VM with many cores) doesn't run out of memory or threads, unless the caller passes --parallelism.
+        if (!customArgs.Any(a => a.StartsWith("--parallelism", StringComparison.OrdinalIgnoreCase)))
+            customArg += $" --parallelism {Math.Max(1, Math.Min(Environment.ProcessorCount, 4))}";
 
         long totalAdditionalSize = 0;
 

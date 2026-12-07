@@ -64,6 +64,28 @@ public static class ProcessUtils
         return file;
     }
 
+    /// <summary>
+    /// Logs the memory and thread situation on Linux, to tell apart a real out of memory from hitting a thread/process limit
+    /// (both show up as System.OutOfMemoryException in Thread.StartCore).
+    /// </summary>
+    static void LogResourceUsage()
+    {
+        try
+        {
+            if (DotnetInfo.IsWindows) return;
+            string Read(string file) => File.Exists(file) ? File.ReadAllText(file).Trim() : "?";
+            var mem = File.Exists("/proc/meminfo")
+                ? string.Join(", ", File.ReadAllLines("/proc/meminfo")
+                    .Where(l => l.StartsWith("MemTotal") || l.StartsWith("MemAvailable") || l.StartsWith("SwapFree"))
+                    .Select(l => string.Join(" ", l.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries))))
+                : "?";
+            Logger.LogWarning($"Resources: {mem}; loadavg (running/total threads): {Read("/proc/loadavg")}; threads-max: {Read("/proc/sys/kernel/threads-max")}; " +
+                $"max_map_count: {Read("/proc/sys/vm/max_map_count")}; cgroup pids.max: {Read("/sys/fs/cgroup/pids.max")}, " +
+                $"cgroup memory.max: {Read("/sys/fs/cgroup/memory.max")}");
+        }
+        catch { } // diagnostics only
+    }
+
     public static async Task<string> RunProcessAsync(
         string path,
         string args = "",
@@ -121,19 +143,19 @@ public static class ProcessUtils
                     e.Data.Contains("Unhandled exception", StringComparison.OrdinalIgnoreCase);
                 if (fatal && Interlocked.Exchange(ref killScheduled, 1) == 0)
                 {
-                    Task.Run(async () =>
+                    LogResourceUsage();
+                    // Kill at once: a crossgen2 that survives its fatal error keeps all its worker threads and memory, and on a
+                    // small machine that starves the calling process (System.OutOfMemoryException in Thread.StartCore).
+                    // Stderr lines that are already in the pipe are still delivered after the kill.
+                    try
                     {
-                        await Task.Delay(1000); // let the rest of the error message and stack trace come through
-                        try
+                        if (!process.HasExited)
                         {
-                            if (!process.HasExited)
-                            {
-                                Logger.LogWarning($"Killing {Path.GetFileName(path)} after a fatal error, as it does not exit by itself.");
-                                process.Kill();
-                            }
+                            Logger.LogWarning($"Killing {Path.GetFileName(path)} after a fatal error, as it does not exit by itself.");
+                            process.Kill(); // crossgen2 has no child processes, so no need to kill a tree (not available on netstandard2.0)
                         }
-                        catch { } // already exited
-                    });
+                    }
+                    catch { } // already exited
                 }
             };
             process.OutputDataReceived += (_, e) =>
